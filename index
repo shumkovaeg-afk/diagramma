@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тренажер: Круговые диаграммы</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f8ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            user-select: none;
+        }
+
+        h1 { color: #2c3e50; }
+
+        .game-container {
+            display: flex;
+            justify-content: center;
+            gap: 50px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+        .panel {
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            text-align: center;
+            position: relative;
+            width: 320px;
+        }
+
+        h2 { font-size: 1.2rem; color: #555; margin-bottom: 10px; }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            align-items: center;
+        }
+
+        input {
+            padding: 10px;
+            font-size: 18px;
+            width: 60px;
+            text-align: center;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover { background-color: #45a049; }
+        button.secondary { background-color: #2196F3; }
+        button.secondary:hover { background-color: #0b7dda; }
+
+        #message-area {
+            margin-top: 20px;
+            height: 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #333;
+        }
+
+        /* SVG Styling */
+        svg {
+            border: 1px dashed #ccc;
+            border-radius: 50%;
+            background-color: #fff;
+            overflow: visible; /* Важно для перетаскивания за пределы */
+        }
+
+        .sector-target {
+            fill: #ffeb3b;
+            stroke: #fbc02d;
+            stroke-width: 2;
+        }
+
+        .sector-tool {
+            fill: #b3e5fc;
+            stroke: #039be5;
+            stroke-width: 1;
+            cursor: grab;
+            transition: fill 0.2s;
+        }
+
+        .sector-tool:hover {
+            fill: #81d4fa;
+        }
+
+        .sector-tool:active {
+            cursor: grabbing;
+        }
+
+        .grid-line {
+            stroke: #ccc;
+            stroke-dasharray: 4;
+        }
+
+        .drop-zone-highlight {
+            stroke: #4CAF50;
+            stroke-width: 4;
+            stroke-dasharray: 0;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Лаборатория Круговых Диаграмм</h1>
+    <p>Определи, какая часть круга закрашена желтым цветом.</p>
+
+    <div id="message-area"></div>
+
+    <div class="game-container">
+        <!-- Левая панель: Задание -->
+        <div class="panel">
+            <h2>Задание</h2>
+            <svg id="taskSvg" width="300" height="300" viewBox="-150 -150 300 300">
+                <circle cx="0" cy="0" r="148" fill="none" stroke="#ddd" stroke-width="2"></circle>
+                <!-- Здесь будет целевой сектор -->
+                <path id="targetSector" d="" class="sector-target"></path>
+                <circle cx="0" cy="0" r="3" fill="#333"></circle>
+            </svg>
+            <div class="controls">
+                <button class="secondary" onclick="nextTask()">Новая задача</button>
+            </div>
+        </div>
+
+        <!-- Правая панель: Инструмент -->
+        <div class="panel">
+            <h2>Твой инструмент</h2>
+            <svg id="toolSvg" width="300" height="300" viewBox="-150 -150 300 300">
+                <circle cx="0" cy="0" r="148" fill="none" stroke="#ddd" stroke-width="2"></circle>
+                <g id="toolSectors"></g>
+                <circle cx="0" cy="0" r="3" fill="#333"></circle>
+            </svg>
+            <div class="controls">
+                <span>Разделить на:</span>
+                <input type="number" id="partsInput" min="2" max="20" value="2">
+                <button onclick="updateTool()">OK</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // Переменные состояния
+    let currentDenominator = 4; // Знаменатель загаданной дроби
+    let userDenominator = 2;    // На сколько частей делит пользователь
+    const taskSvg = document.getElementById('taskSvg');
+    const toolGroup = document.getElementById('toolSectors');
+    const msgArea = document.getElementById('message-area');
+    const targetPath = document.getElementById('targetSector');
+    
+    // Возможные уровни (знаменатели)
+    const levels = [2, 3, 4, 5, 6, 8, 9, 10, 12];
+
+    // Инициализация
+    nextTask();
+
+    function nextTask() {
+        // Выбираем случайный знаменатель, отличный от текущего
+        let newDenom;
+        do {
+            newDenom = levels[Math.floor(Math.random() * levels.length)];
+        } while (newDenom === currentDenominator);
+        
+        currentDenominator = newDenom;
+        
+        // Рисуем целевой сектор (всегда начинается с 0 градусов - сверху или справа)
+        // В SVG 0 градусов обычно справа, идем по часовой.
+        // Чтобы было понятнее детям, начнем с -90 (сверху).
+        const angle = 360 / currentDenominator;
+        const d = describeArc(0, 0, 148, 0, angle);
+        targetPath.setAttribute('d', d);
+        // Поворачиваем так, чтобы начиналось сверху
+        targetPath.setAttribute('transform', 'rotate(-90)');
+
+        msgArea.textContent = "Посмотри на левый круг. Какая это доля?";
+        msgArea.style.color = "#333";
+        
+        // Сброс инструмента
+        document.getElementById('partsInput').value = "";
+        toolGroup.innerHTML = '<text x="0" y="5" text-anchor="middle" fill="#999" style="font-size: 14px">Введи число и нажми ОК</text>';
+    }
+
+    function updateTool() {
+        const input = document.getElementById('partsInput');
+        let parts = parseInt(input.value);
+
+        if (isNaN(parts) || parts < 2 || parts > 30) {
+            msgArea.textContent = "Пожалуйста, введи число от 2 до 30.";
+            msgArea.style.color = "red";
+            return;
+        }
+
+        userDenominator = parts;
+        drawToolSectors(parts);
+        msgArea.textContent = "Перетащи кусочек справа на левый круг.";
+        msgArea.style.color = "#333";
+    }
+
+    function drawToolSectors(parts) {
+        toolGroup.innerHTML = '';
+        const anglePerPart = 360 / parts;
+
+        for (let i = 0; i < parts; i++) {
+            const startAngle = i * anglePerPart;
+            const endAngle = startAngle + anglePerPart;
+            
+            // Создаем путь сектора
+            const d = describeArc(0, 0, 140, startAngle, endAngle); // Чуть меньше радиус для удобства
+            
+            const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            path.setAttribute("d", d);
+            path.setAttribute("class", "sector-tool");
+            // Поворачиваем всё сразу, чтобы 0 был сверху
+            path.setAttribute("transform", "rotate(-90)"); 
+            
+            // Добавляем логику перетаскивания
+            makeDraggable(path, parts, i);
+            
+            toolGroup.appendChild(path);
+        }
+    }
+
+    // Вспомогательная функция для рисования дуги SVG
+    function describeArc(x, y, radius, startAngle, endAngle) {
+        var start = polarToCartesian(x, y, radius, endAngle);
+        var end = polarToCartesian(x, y, radius, startAngle);
+
+        var largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+
+        var d = [
+            "M", x, y,
+            "L", start.x, start.y,
+            "A", radius, radius, 0, largeArcFlag, 0, end.x, end.y,
+            "L", x, y,
+            "Z"
+        ].join(" ");
+
+        return d;
+    }
+
+    function polarToCartesian(centerX, centerY, radius, angleInDegrees) {
+        var angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
+        // -90 здесь не нужно, так как мы глобально вращаем на -90, 
+        // но формула стандартная предполагает 0 справа. 
+        // Уберем коррекцию здесь и будем полагаться на transform rotate.
+        angleInRadians = (angleInDegrees) * Math.PI / 180.0;
+
+        return {
+            x: centerX + (radius * Math.cos(angleInRadians)),
+            y: centerY + (radius * Math.sin(angleInRadians))
+        };
+    }
+
+    // --- Логика Drag and Drop ---
+    let selectedElement = null;
+    let offset = { x: 0, y: 0 };
+    let startPos = { x: 0, y: 0 };
+
+    function makeDraggable(evtElement, partsCount, index) {
+        evtElement.addEventListener('mousedown', startDrag);
+        evtElement.addEventListener('touchstart', startDrag, {passive: false});
+
+        function startDrag(evt) {
+            evt.preventDefault();
+            selectedElement = evtElement;
+            
+            // Поднимаем элемент наверх (z-index в svg это порядок в DOM)
+            selectedElement.parentNode.appendChild(selectedElement);
+
+            const CTM = taskSvg.getScreenCTM(); 
+            // Получаем координаты мыши/пальца
+            const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+            const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+
+            // Начальное положение мыши
+            startPos.x = clientX;
+            startPos.y = clientY;
+            
+            // Начальная трансформация элемента (храним текущий translate)
+            // Мы используем getAttribute transform, но там может быть rotate(-90).
+            // Чтобы упростить, мы будем применять transform="translate(x,y) rotate(-90)"
+        }
+    }
+
+    // Глобальные слушатели движения
+    document.addEventListener('mousemove', drag);
+    document.addEventListener('touchmove', drag, {passive: false});
+    document.addEventListener('mouseup', endDrag);
+    document.addEventListener('touchend', endDrag);
+
+    // Текущее смещение для активного элемента
+    let currentTranslate = { x: 0, y: 0 };
+
+    function drag(evt) {
+        if (!selectedElement) return;
+        evt.preventDefault();
+
+        const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+        const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+
+        // Разница от начала нажатия
+        const dx = clientX - startPos.x;
+        const dy = clientY - startPos.y;
+
+        // Конвертируем пиксели экрана в координаты SVG
+        // Для простоты, так как scale может быть разным, берем грубую прикидку или через CTM.
+        // Поскольку viewBox 300x300, а размер на экране может отличаться:
+        const screenMatrix = document.getElementById('toolSvg').getScreenCTM();
+        const svgDx = dx / screenMatrix.a; 
+        const svgDy = dy / screenMatrix.d;
+
+        currentTranslate = { x: svgDx, y: svgDy };
+
+        selectedElement.setAttribute('transform', `translate(${svgDx}, ${svgDy}) rotate(-90)`);
+    }
+
+    function endDrag(evt) {
+        if (!selectedElement) return;
+
+        // Проверяем, где отпустили.
+        // Получаем координаты центра "Задачи" и "Инструмента" на экране
+        const taskRect = taskSvg.getBoundingClientRect();
+        const toolRect = document.getElementById('toolSvg').getBoundingClientRect();
+        
+        // Центры
+        const taskCenter = { x: taskRect.left + taskRect.width/2, y: taskRect.top + taskRect.height/2 };
+        const toolCenter = { x: toolRect.left + toolRect.width/2, y: toolRect.top + toolRect.height/2 };
+
+        // Текущие координаты мыши/пальца
+        const clientX = evt.changedTouches ? evt.changedTouches[0].clientX : evt.clientX;
+        const clientY = evt.changedTouches ? evt.changedTouches[0].clientY : evt.clientY;
+
+        // Дистанция до центра Задачи
+        const distToTask = Math.hypot(clientX - taskCenter.x, clientY - taskCenter.y);
+
+        // Если бросили близко к центру левого круга (в пределах радиуса)
+        if (distToTask < 100) {
+            checkAnswer(selectedElement);
+        } else {
+            // Возвращаем на место (анимация через CSS transition не сработает на атрибутах, делаем мгновенно)
+            returnToPlace(selectedElement);
+        }
+
+        selectedElement = null;
+        currentTranslate = { x: 0, y: 0 };
+    }
+
+    function returnToPlace(elem) {
+        // Возвращаем в исходную позицию (просто rotate(-90) без translate)
+        elem.setAttribute('transform', 'rotate(-90)');
+        elem.style.fill = "#b3e5fc"; // сброс цвета
+    }
+
+    function checkAnswer(elem) {
+        // Сравниваем знаменатели
+        if (userDenominator === currentDenominator) {
+            // Правильно!
+            // Примагничиваем к центру
+            // Нужно вычислить смещение от Tool до Task в координатах SVG
+            // Но проще визуально скрыть перетаскиваемый и показать успех
+            
+            msgArea.textContent = `Верно! Это 1/${currentDenominator} часть круга!`;
+            msgArea.style.color = "green";
+            
+            // Визуальный эффект
+            elem.setAttribute('transform', `translate(${-350}, 0) rotate(-90)`); // Грубое смещение влево (зависит от верстки)
+            // Лучше просто сделаем его зеленым и оставим там где бросили (почти по центру)
+            // Чтобы было красиво, обнулим translate, но нам надо перенести его в другую SVG...
+            // Это сложно с SVG. Проще сделать имитацию:
+            
+            elem.style.display = 'none'; // Скрываем перетаскиваемый
+            targetPath.style.fill = "#4CAF50"; // Красим цель в зеленый
+            
+            // Салют или звук можно добавить позже
+        } else {
+            // Неправильно
+            if (userDenominator < currentDenominator) {
+                 msgArea.textContent = `Твой кусок слишком большой! (1/${userDenominator} > 1/${currentDenominator})`;
+            } else {
+                 msgArea.textContent = `Твой кусок слишком маленький! (1/${userDenominator} < 1/${currentDenominator})`;
+            }
+            msgArea.style.color = "#d32f2f";
+            
+            // Окрасим в красный ненадолго и вернем
+            elem.style.fill = "#ffcdd2";
+            setTimeout(() => {
+                returnToPlace(elem);
+            }, 1000);
+        }
+    }
+</script>
+
+</body>
+</html>
